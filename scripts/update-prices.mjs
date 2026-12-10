@@ -6,11 +6,11 @@
 //   SUPABASE_URL                 ex.: https://xxxx.supabase.co
 //   SUPABASE_SERVICE_ROLE_KEY    service role key (ignora RLS para escrever)
 // Env opcional:
-//   POE_LEAGUE                   default "Runes of Aldur"
+//   POE_LEAGUE   liga fixa (override manual). Se vazio ou "auto", detecta a liga
+//               de desafio atual na poe.ninja; entre ligas cai para "Standard".
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const LEAGUE = process.env.POE_LEAGUE || 'Runes of Aldur';
 
 if (!SUPABASE_URL || !SERVICE_ROLE_KEY) {
   console.error('Faltam SUPABASE_URL e/ou SUPABASE_SERVICE_ROLE_KEY no ambiente.');
@@ -32,10 +32,32 @@ const TYPES = {
 
 const NINJA_HEADERS = { 'User-Agent': 'PoE2 Craft Calculator' };
 
-async function fetchType(apiType, sourceName) {
+// Descobre a liga a usar: override manual via POE_LEAGUE, senão a liga de desafio
+// atual da poe.ninja. Entre ligas (só Standard/Hardcore na lista) cai para "Standard".
+async function resolveLeague() {
+  const override = process.env.POE_LEAGUE?.trim();
+  if (override && override.toLowerCase() !== 'auto') return override;
+
+  try {
+    const response = await fetch('https://poe.ninja/poe2/api/economy/leagues', { headers: NINJA_HEADERS });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const leagues = await response.json();
+    const ids = (Array.isArray(leagues) ? leagues : []).map((l) => l.id).filter(Boolean);
+    // Liga de desafio = não permanente, não Hardcore, não SSF.
+    const challenge = ids.find((id) =>
+      id !== 'Standard' && id !== 'Hardcore'
+      && !/hardcore/i.test(id) && !/\bhc\b/i.test(id) && !/ssf/i.test(id));
+    return challenge || 'Standard';
+  } catch (error) {
+    console.warn(`Não foi possível detectar a liga (${error.message}); usando "Standard".`);
+    return 'Standard';
+  }
+}
+
+async function fetchType(apiType, sourceName, league) {
   const url =
     'https://poe.ninja/poe2/api/economy/exchange/current/overview' +
-    `?league=${encodeURIComponent(LEAGUE)}&type=${encodeURIComponent(apiType)}`;
+    `?league=${encodeURIComponent(league)}&type=${encodeURIComponent(apiType)}`;
 
   const response = await fetch(url, { headers: NINJA_HEADERS });
   if (!response.ok) throw new Error(`poe.ninja ${apiType} → HTTP ${response.status}`);
@@ -93,11 +115,12 @@ async function touchSyncState() {
 }
 
 async function main() {
-  console.log(`Baixando preços do poe.ninja (liga: ${LEAGUE})...`);
+  const league = await resolveLeague();
+  console.log(`Baixando preços do poe.ninja (liga: ${league})...`);
 
   // Busca os 9 tipos em paralelo.
   const results = await Promise.allSettled(
-    Object.entries(TYPES).map(([apiType, sourceName]) => fetchType(apiType, sourceName)),
+    Object.entries(TYPES).map(([apiType, sourceName]) => fetchType(apiType, sourceName, league)),
   );
 
   // Dedup por Id (mesmo comportamento do console antigo).
