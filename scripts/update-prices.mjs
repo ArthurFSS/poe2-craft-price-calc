@@ -32,6 +32,11 @@ const TYPES = {
 
 const NINJA_HEADERS = { 'User-Agent': 'PoE2 Craft Calculator' };
 
+// Piso de itens para considerar a carga "completa" e liberar a poda de obsoletos.
+// Uma liga ativa tem ~300-400 itens; abaixo disso é indexação inicial/carga parcial,
+// e nesse caso só fazemos upsert (nunca encolhemos o banco).
+const MIN_COMPLETE = 150;
+
 // Descobre a liga a usar: override manual via POE_LEAGUE, senão a liga de desafio
 // atual da poe.ninja. Entre ligas (só Standard/Hardcore na lista) cai para "Standard".
 async function resolveLeague() {
@@ -169,8 +174,16 @@ async function main() {
 
   console.log(`Gravando ${items.length} itens no Supabase...`);
   await upsertItems(items);
-  const removed = await deleteStale(items.map((i) => i.Id));
-  if (removed > 0) console.log(`Removidos ${removed} itens obsoletos (fora da liga atual).`);
+
+  // Só poda quando a carga está completa: todos os 9 tipos OK e acima do piso.
+  // Protege a troca de liga (indexação inicial) e falhas parciais de fetch.
+  if (failures === 0 && items.length >= MIN_COMPLETE) {
+    const removed = await deleteStale(items.map((i) => i.Id));
+    if (removed > 0) console.log(`Removidos ${removed} itens obsoletos (fora da liga atual).`);
+  } else {
+    console.log('Carga incompleta; pulei a limpeza de obsoletos (mantendo dados atuais).');
+  }
+
   await touchSyncState();
   console.log('Concluído.');
 
