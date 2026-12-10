@@ -6,38 +6,20 @@ on:
 
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
-
   update:
-
     runs-on: ubuntu-latest
 
     steps:
-
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-node@v4
         with:
-          dotnet-version: 8.0.x
+          node-version: 20
 
-      - name: Restore
-        run: dotnet restore PriceChecker
-
-      - name: Run
-        run: dotnet run --project PriceChecker
-
-      - name: Commit
-
-        run: |
-
-          git config user.name github-actions
-          git config user.email github-actions@github.com
-
-          git add prices.json
-
-          git diff --cached --quiet || git commit -m "Update prices"
-
-          git push
+      - name: Update prices in Supabase
+        run: node scripts/update-prices.mjs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          POE_LEAGUE: ${{ vars.POE_LEAGUE }}

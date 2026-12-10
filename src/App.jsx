@@ -19,13 +19,17 @@ const STORAGE_KEY = 'forge-poe2-saved-crafts-v3';
 const LEGACY_STORAGE_KEY = 'forge-poe2-crafts-v2';
 const PRICES_FILE_UPDATED_AT = __PRICES_UPDATED_AT__;
 
-// Live prices come from the API; the bundled prices.json is the fallback used
-// while the API (free Render instance) is asleep or unreachable.
-const PRICES_API_URL =
-  import.meta.env.VITE_PRICES_API_URL
-  || 'https://craft-price-calc-backend.onrender.com/api/prices';
-const API_TIMEOUT_MS = 8000;
-const API_RETRY_MS = 5000;
+// Live prices come straight from Supabase (REST). The bundled prices.json is the
+// fallback shown if Supabase can't be reached.
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || '';
+const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+const ITEMS_ENDPOINT = SUPABASE_URL ? `${SUPABASE_URL}/rest/v1/items?select=*` : '';
+const SYNC_ENDPOINT = SUPABASE_URL
+  ? `${SUPABASE_URL}/rest/v1/sync_state?select=LastUpdatedAt&Id=eq.1`
+  : '';
+const FETCH_TIMEOUT_MS = 8000;
+const MAX_ATTEMPTS = 3;
+const RETRY_MS = 4000;
 
 const formatUpdatedAt = (value) => {
   const date = new Date(value);
@@ -610,35 +614,12 @@ export default function App() {
   useEffect(() => {
     let active = true;
     let retryTimer = null;
-    let fallbackLoaded = false;
 
-    // Bundled prices.json — used while the API is asleep/unreachable so the page
-    // always has something usable to show.
-    const loadFallback = async () => {
-      if (fallbackLoaded) return;
-      try {
-        const response = await fetch(`/prices.json?v=${Date.now()}`, {
-          cache: 'no-store',
-          headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
-        });
-        if (!response.ok) throw new Error('fallback failed');
-        const data = await response.json();
-        if (!active) return;
-        fallbackLoaded = true;
-        setPriceData((current) => (current.length ? current : data));
-      } catch {
-        // Ignore: the API retry loop keeps the "updating" notice on screen.
-      }
-    };
-
-    const fetchApi = async () => {
+    const fetchJson = async (url, headers) => {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+      const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
       try {
-        const response = await fetch(PRICES_API_URL, {
-          signal: controller.signal,
-          headers: { Accept: 'application/json' },
-        });
+        const response = await fetch(url, { signal: controller.signal, headers });
         if (!response.ok) throw new Error(`status ${response.status}`);
         return await response.json();
       } finally {
@@ -646,36 +627,59 @@ export default function App() {
       }
     };
 
-    // Tries the API; on failure shows the bundled prices + a notice and keeps
-    // retrying in the background until the API wakes up.
-    const attemptApi = async () => {
+    // Bundled prices.json — shown if Supabase can't be reached.
+    const loadFallback = async () => {
       try {
-        const data = await fetchApi();
-        if (!active) return;
-        if (!Array.isArray(data) || data.length === 0) throw new Error('empty');
+        const data = await fetchJson(`/prices.json?v=${Date.now()}`, {
+          Accept: 'application/json',
+          'Cache-Control': 'no-cache',
+        });
+        if (!active || !Array.isArray(data)) return;
+        setPriceData((current) => (current.length ? current : data));
+      } catch {
+        // Ignore: the status pill shows the offline notice.
+      }
+    };
 
-        setPriceData(data);
+    // Reads items (and the last-updated time) straight from Supabase REST.
+    const fetchFromSupabase = async () => {
+      if (!ITEMS_ENDPOINT) throw new Error('Supabase not configured');
+      const headers = { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` };
+      const [items, sync] = await Promise.all([
+        fetchJson(ITEMS_ENDPOINT, headers),
+        fetchJson(SYNC_ENDPOINT, headers).catch(() => null),
+      ]);
+      if (!Array.isArray(items) || items.length === 0) throw new Error('empty');
+      return { items, lastUpdatedAt: sync?.[0]?.LastUpdatedAt ?? null };
+    };
+
+    const attempt = async (tries = 0) => {
+      try {
+        const { items, lastUpdatedAt } = await fetchFromSupabase();
+        if (!active) return;
+        setPriceData(items);
         setPriceStatus({
           state: 'success',
-          message: `${data.length.toLocaleString('en-US')} items updated`,
-          updatedAt: formatUpdatedAt(new Date().toISOString()),
+          message: `${items.length.toLocaleString('en-US')} items updated`,
+          updatedAt: formatUpdatedAt(lastUpdatedAt ?? new Date().toISOString()),
         });
       } catch {
         if (!active) return;
         await loadFallback();
         if (!active) return;
+        if (tries + 1 < MAX_ATTEMPTS) {
+          retryTimer = setTimeout(() => attempt(tries + 1), RETRY_MS);
+          return;
+        }
         setPriceStatus({
-          state: 'updating',
-          message: 'Updating prices…',
+          state: 'offline',
+          message: 'Live prices unavailable',
           updatedAt: formatUpdatedAt(PRICES_FILE_UPDATED_AT),
         });
-        retryTimer = setTimeout(attemptApi, API_RETRY_MS);
       }
     };
 
-    // Show the bundled prices right away, then try to upgrade to live data.
-    loadFallback();
-    attemptApi();
+    attempt();
 
     return () => {
       active = false;
@@ -836,12 +840,12 @@ export default function App() {
       </nav>
 
       <main id="top">
-        {priceStatus.state === 'updating' && (
+        {priceStatus.state === 'offline' && (
           <div className="update-banner" role="status">
             <span className="update-spinner" aria-hidden="true" />
             <p>
-              <strong>Prices are updating and will be available shortly.</strong>
-              <span>Showing the latest saved prices for now — live data loads automatically once the server is awake.</span>
+              <strong>Couldn't reach live prices.</strong>
+              <span>Showing the latest saved snapshot — reload to try the live data again.</span>
             </p>
           </div>
         )}
