@@ -6,11 +6,11 @@
 //   SUPABASE_URL                 ex.: https://xxxx.supabase.co
 //   SUPABASE_SERVICE_ROLE_KEY    service role key (ignora RLS para escrever)
 // Env opcional:
-//   POE_LEAGUE                   default "Runes of Aldur"
+//   POE_LEAGUE   liga fixa (override manual). Se vazio ou "auto", detecta a liga
+//               de desafio atual na poe.ninja; entre ligas cai para "Standard".
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const LEAGUE = process.env.POE_LEAGUE || 'Runes of Aldur';
 
 if (!SUPABASE_URL || !SERVICE_ROLE_KEY) {
   console.error('Faltam SUPABASE_URL e/ou SUPABASE_SERVICE_ROLE_KEY no ambiente.');
@@ -32,10 +32,37 @@ const TYPES = {
 
 const NINJA_HEADERS = { 'User-Agent': 'PoE2 Craft Calculator' };
 
-async function fetchType(apiType, sourceName) {
+// Piso de itens para considerar a carga "completa" e liberar a poda de obsoletos.
+// Uma liga ativa tem ~300-400 itens; abaixo disso é indexação inicial/carga parcial,
+// e nesse caso só fazemos upsert (nunca encolhemos o banco).
+const MIN_COMPLETE = 150;
+
+// Descobre a liga a usar: override manual via POE_LEAGUE, senão a liga de desafio
+// atual da poe.ninja. Entre ligas (só Standard/Hardcore na lista) cai para "Standard".
+async function resolveLeague() {
+  const override = process.env.POE_LEAGUE?.trim();
+  if (override && override.toLowerCase() !== 'auto') return override;
+
+  try {
+    const response = await fetch('https://poe.ninja/poe2/api/economy/leagues', { headers: NINJA_HEADERS });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const leagues = await response.json();
+    const ids = (Array.isArray(leagues) ? leagues : []).map((l) => l.id).filter(Boolean);
+    // Liga de desafio = não permanente, não Hardcore, não SSF.
+    const challenge = ids.find((id) =>
+      id !== 'Standard' && id !== 'Hardcore'
+      && !/hardcore/i.test(id) && !/\bhc\b/i.test(id) && !/ssf/i.test(id));
+    return challenge || 'Standard';
+  } catch (error) {
+    console.warn(`Não foi possível detectar a liga (${error.message}); usando "Standard".`);
+    return 'Standard';
+  }
+}
+
+async function fetchType(apiType, sourceName, league) {
   const url =
     'https://poe.ninja/poe2/api/economy/exchange/current/overview' +
-    `?league=${encodeURIComponent(LEAGUE)}&type=${encodeURIComponent(apiType)}`;
+    `?league=${encodeURIComponent(league)}&type=${encodeURIComponent(apiType)}`;
 
   const response = await fetch(url, { headers: NINJA_HEADERS });
   if (!response.ok) throw new Error(`poe.ninja ${apiType} → HTTP ${response.status}`);
@@ -92,12 +119,37 @@ async function touchSyncState() {
   }
 }
 
+// Remove do banco os itens que não vieram desta carga (ex.: sobras da liga anterior).
+// Em runs normais (mesma liga) o conjunto é idêntico e nada é removido.
+async function deleteStale(currentIds) {
+  const authHeaders = { apikey: SERVICE_ROLE_KEY, Authorization: `Bearer ${SERVICE_ROLE_KEY}` };
+
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/items?select=Id`, { headers: authHeaders });
+  if (!res.ok) throw new Error(`Supabase get ids → HTTP ${res.status}: ${await res.text()}`);
+
+  const current = new Set(currentIds);
+  const stale = (await res.json()).map((r) => r.Id).filter((id) => !current.has(id));
+  if (stale.length === 0) return 0;
+
+  // Deleta em lotes para não estourar o tamanho da URL.
+  for (let i = 0; i < stale.length; i += 100) {
+    const list = stale.slice(i, i + 100).map((id) => `"${id}"`).join(',');
+    const del = await fetch(`${SUPABASE_URL}/rest/v1/items?Id=in.(${encodeURIComponent(list)})`, {
+      method: 'DELETE',
+      headers: { ...authHeaders, Prefer: 'return=minimal' },
+    });
+    if (!del.ok) throw new Error(`Supabase delete stale → HTTP ${del.status}: ${await del.text()}`);
+  }
+  return stale.length;
+}
+
 async function main() {
-  console.log(`Baixando preços do poe.ninja (liga: ${LEAGUE})...`);
+  const league = await resolveLeague();
+  console.log(`Baixando preços do poe.ninja (liga: ${league})...`);
 
   // Busca os 9 tipos em paralelo.
   const results = await Promise.allSettled(
-    Object.entries(TYPES).map(([apiType, sourceName]) => fetchType(apiType, sourceName)),
+    Object.entries(TYPES).map(([apiType, sourceName]) => fetchType(apiType, sourceName, league)),
   );
 
   // Dedup por Id (mesmo comportamento do console antigo).
@@ -122,6 +174,16 @@ async function main() {
 
   console.log(`Gravando ${items.length} itens no Supabase...`);
   await upsertItems(items);
+
+  // Só poda quando a carga está completa: todos os 9 tipos OK e acima do piso.
+  // Protege a troca de liga (indexação inicial) e falhas parciais de fetch.
+  if (failures === 0 && items.length >= MIN_COMPLETE) {
+    const removed = await deleteStale(items.map((i) => i.Id));
+    if (removed > 0) console.log(`Removidos ${removed} itens obsoletos (fora da liga atual).`);
+  } else {
+    console.log('Carga incompleta; pulei a limpeza de obsoletos (mantendo dados atuais).');
+  }
+
   await touchSyncState();
   console.log('Concluído.');
 
