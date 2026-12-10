@@ -114,6 +114,30 @@ async function touchSyncState() {
   }
 }
 
+// Remove do banco os itens que não vieram desta carga (ex.: sobras da liga anterior).
+// Em runs normais (mesma liga) o conjunto é idêntico e nada é removido.
+async function deleteStale(currentIds) {
+  const authHeaders = { apikey: SERVICE_ROLE_KEY, Authorization: `Bearer ${SERVICE_ROLE_KEY}` };
+
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/items?select=Id`, { headers: authHeaders });
+  if (!res.ok) throw new Error(`Supabase get ids → HTTP ${res.status}: ${await res.text()}`);
+
+  const current = new Set(currentIds);
+  const stale = (await res.json()).map((r) => r.Id).filter((id) => !current.has(id));
+  if (stale.length === 0) return 0;
+
+  // Deleta em lotes para não estourar o tamanho da URL.
+  for (let i = 0; i < stale.length; i += 100) {
+    const list = stale.slice(i, i + 100).map((id) => `"${id}"`).join(',');
+    const del = await fetch(`${SUPABASE_URL}/rest/v1/items?Id=in.(${encodeURIComponent(list)})`, {
+      method: 'DELETE',
+      headers: { ...authHeaders, Prefer: 'return=minimal' },
+    });
+    if (!del.ok) throw new Error(`Supabase delete stale → HTTP ${del.status}: ${await del.text()}`);
+  }
+  return stale.length;
+}
+
 async function main() {
   const league = await resolveLeague();
   console.log(`Baixando preços do poe.ninja (liga: ${league})...`);
@@ -145,6 +169,8 @@ async function main() {
 
   console.log(`Gravando ${items.length} itens no Supabase...`);
   await upsertItems(items);
+  const removed = await deleteStale(items.map((i) => i.Id));
+  if (removed > 0) console.log(`Removidos ${removed} itens obsoletos (fora da liga atual).`);
   await touchSyncState();
   console.log('Concluído.');
 
