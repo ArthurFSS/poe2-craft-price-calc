@@ -109,8 +109,8 @@ button:disabled { cursor: not-allowed; opacity: .42; }
 .price-status.success .status-dot { background: var(--green); box-shadow: 0 0 0 4px rgba(98, 197, 143, .09); }
 .price-status.error { color: var(--red); }
 .price-status.error .status-dot { background: var(--red); box-shadow: 0 0 0 4px rgba(229, 118, 118, .09); }
-.price-status.updating .status-dot,
 .price-status.loading .status-dot { background: var(--gold); animation: status-pulse 1.4s ease-in-out infinite; }
+.price-status.offline .status-dot { background: var(--gold); }
 
 @keyframes status-pulse {
   0%, 100% { box-shadow: 0 0 0 0 rgba(210, 164, 78, .35); }
