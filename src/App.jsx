@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { Icon } from './icons';
 import {
   createLine,
@@ -14,6 +14,10 @@ import {
   stepTotal,
   stepUnitTotal,
 } from './model';
+
+const InvestView = lazy(() => import('./InvestView'));
+
+const tabFromHash = () => (window.location.hash === '#invest' ? 'invest' : 'craft');
 
 const STORAGE_KEY = 'forge-poe2-saved-crafts-v3';
 const LEGACY_STORAGE_KEY = 'forge-poe2-crafts-v2';
@@ -610,6 +614,13 @@ export default function App() {
   const [notice, setNotice] = useState(null);
   const [exportCode, setExportCode] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [tab, setTab] = useState(tabFromHash);
+
+  useEffect(() => {
+    const onHashChange = () => setTab(tabFromHash());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -830,6 +841,15 @@ export default function App() {
           <span><strong>FORGE</strong><small>PoE2 Craft Calculator</small></span>
         </a>
 
+        <div className="tabs" role="tablist" aria-label="Sections">
+          <a aria-selected={tab === 'craft'} className={tab === 'craft' ? 'active' : ''} href="#craft" role="tab">
+            <Icon name="hammer" size={15} /> Craft
+          </a>
+          <a aria-selected={tab === 'invest'} className={tab === 'invest' ? 'active' : ''} href="#invest" role="tab">
+            <Icon name="chart" size={15} /> League investment
+          </a>
+        </div>
+
         <div className={`price-status ${priceStatus.state}`}>
           <span className="status-dot" />
           <span>
@@ -839,6 +859,13 @@ export default function App() {
         </div>
       </nav>
 
+      {tab === 'invest' ? (
+        <main id="top">
+          <Suspense fallback={<p className="inv-loading">Loading league data…</p>}>
+            <InvestView />
+          </Suspense>
+        </main>
+      ) : (
       <main id="top">
         {priceStatus.state === 'offline' && (
           <div className="update-banner" role="status">
@@ -925,6 +952,7 @@ export default function App() {
           <p>Values are estimates based on the current price data.</p>
         </footer>
       </main>
+      )}
 
       {notice && (
         <div className={`toast ${notice.state}`} role="status">
