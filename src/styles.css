@@ -1134,3 +1134,32 @@ footer span { display: flex; align-items: center; gap: 6px; color: #747d87; font
   .tabs { order: 3; }
   .topbar { flex-wrap: wrap; height: auto; padding-top: 10px; padding-bottom: 10px; gap: 10px; }
 }
+
+/* Active currency (Divine / Chaos) */
+.currency-toggle { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.currency-switch {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--line-bright);
+  border-radius: 8px;
+  background: #0e1115;
+}
+.currency-switch button {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.currency-switch button:hover:not(:disabled) { color: var(--text); }
+.currency-switch button.active { color: #14110b; background: var(--gold-bright); }
+.currency-switch button:disabled { cursor: not-allowed; opacity: .45; }
+.summary-card .currency-toggle small { margin: 0; font-size: 10px; }
+.summary-other { margin: 0 0 2px; color: var(--muted); font-size: 12px; }
+.recipe-total .other-currency { margin-left: 6px; color: var(--muted); font-size: 11px; }
+.summary-card .currency-toggle { margin: 12px 0 0; }
+.summary-card .currency-switch { margin: 0; gap: 0; }
