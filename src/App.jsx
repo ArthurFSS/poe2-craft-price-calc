@@ -104,6 +104,9 @@ function NumberInput({ value, onChange, min = 0, step = 'any', label }) {
 
 function IngredientLine({ line, prices, types, canRemove, onChange, onRemove }) {
   const items = prices.get(line.type) ?? [];
+  const selectedImage = line.item
+    ? items.find((candidate) => candidate.Name === line.item)?.Image || ''
+    : '';
 
   const selectType = (type) => onChange({ ...line, type, item: '', price: 0 });
   const selectItem = (itemName) => {
@@ -123,14 +126,17 @@ function IngredientLine({ line, prices, types, canRemove, onChange, onRemove }) 
 
       <div className="field item-field">
         <label>Item</label>
-        <select
-          disabled={!line.type}
-          value={line.item}
-          onChange={(event) => selectItem(event.target.value)}
-        >
-          <option value="">{line.type ? 'Select item' : 'Choose a type first'}</option>
-          {items.map((item) => <option key={`${item.Id}-${item.Name}`} value={item.Name}>{item.Name}</option>)}
-        </select>
+        <div className={`select-with-icon${selectedImage ? ' has-icon' : ''}`}>
+          {selectedImage && <img alt="" className="select-icon" src={selectedImage} />}
+          <select
+            disabled={!line.type}
+            value={line.item}
+            onChange={(event) => selectItem(event.target.value)}
+          >
+            <option value="">{line.type ? 'Select item' : 'Choose a type first'}</option>
+            {items.map((item) => <option key={`${item.Id}-${item.Name}`} value={item.Name}>{item.Name}</option>)}
+          </select>
+        </div>
       </div>
 
       <div className="field qty-field">
