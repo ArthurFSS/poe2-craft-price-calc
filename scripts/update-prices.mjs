@@ -28,6 +28,12 @@ const TYPES = {
   Expedition: 'Expedition',
   Breach: 'Breach',
   Delirium: 'Delirium',
+  Fragments: 'Fragments',
+  UncutGems: 'Uncut Gems',
+  LineageSupportGems: 'Lineage Gems',
+  SoulCores: 'Soul Cores',
+  Idols: 'Idols',
+  Forgemarks: 'Forgemarks & Bloodmarks',
 };
 
 const NINJA_HEADERS = { 'User-Agent': 'PoE2 Craft Calculator' };
@@ -147,7 +153,7 @@ async function main() {
   const league = await resolveLeague();
   console.log(`Baixando preços do poe.ninja (liga: ${league})...`);
 
-  // Busca os 9 tipos em paralelo.
+  // Busca todos os tipos em paralelo.
   const results = await Promise.allSettled(
     Object.entries(TYPES).map(([apiType, sourceName]) => fetchType(apiType, sourceName, league)),
   );
@@ -175,7 +181,7 @@ async function main() {
   console.log(`Gravando ${items.length} itens no Supabase...`);
   await upsertItems(items);
 
-  // Só poda quando a carga está completa: todos os 9 tipos OK e acima do piso.
+  // Só poda quando a carga está completa: todos os tipos OK e acima do piso.
   // Protege a troca de liga (indexação inicial) e falhas parciais de fetch.
   if (failures === 0 && items.length >= MIN_COMPLETE) {
     const removed = await deleteStale(items.map((i) => i.Id));

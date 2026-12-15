@@ -619,6 +619,18 @@ select:disabled { cursor: not-allowed; color: #5c646d; }
 }
 .ingredient-row + .ingredient-row { border-top: 1px solid rgba(39, 45, 53, .72); }
 .field select, .field input { width: 100%; padding: 0 10px; font-size: 11px; }
+.select-with-icon { position: relative; }
+.select-icon {
+  position: absolute;
+  top: 50%;
+  left: 8px;
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.field .select-with-icon.has-icon select { padding-left: 40px; }
 .number-input { text-align: right; }
 .value-cell { height: 42px; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; }
 .value-cell span { color: var(--muted); font-size: 9px; text-transform: uppercase; }
