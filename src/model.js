@@ -92,18 +92,22 @@ export function normalizeCrafts(input) {
   });
 }
 
-export const lineTotal = (line) =>
-  roundDivineUp(asNumber(line.qty) * roundDivineUp(line.price));
+// Totals are computed in the active currency: `factor` converts the stored Divine
+// prices into it (1 for Divine, chaos-per-divine for Chaos). Rounding happens in
+// that currency, so a 1 chaos item stays exactly 1 chaos.
+export const lineTotal = (line, factor = 1) =>
+  roundDivineUp(asNumber(line.qty) * roundDivineUp(asNumber(line.price) * factor));
 
-export const stepUnitTotal = (step) =>
-  roundDivineUp(step.lines.reduce((sum, line) => sum + lineTotal(line), 0));
+export const stepUnitTotal = (step, factor = 1) =>
+  roundDivineUp(step.lines.reduce((sum, line) => sum + lineTotal(line, factor), 0));
 
-export const stepTotal = (step) => roundDivineUp(stepUnitTotal(step) * step.repetitions);
+export const stepTotal = (step, factor = 1) =>
+  roundDivineUp(stepUnitTotal(step, factor) * step.repetitions);
 
-export const recipeTotal = (recipe) =>
+export const recipeTotal = (recipe, factor = 1) =>
   roundDivineUp(
-    roundDivineUp(recipe.base.price)
-      + recipe.steps.reduce((sum, step) => sum + stepTotal(step), 0),
+    roundDivineUp(asNumber(recipe.base.price) * factor)
+      + recipe.steps.reduce((sum, step) => sum + stepTotal(step, factor), 0),
   );
 
 export const priceLookupKey = (type, item) => `${type}\u0000${item}`;
