@@ -1,4 +1,6 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import {
+  Suspense, createContext, lazy, useContext, useEffect, useMemo, useState,
+} from 'react';
 import { Icon } from './icons';
 import {
   createLine,
@@ -20,6 +22,7 @@ const InvestView = lazy(() => import('./InvestView'));
 const tabFromHash = () => (window.location.hash === '#invest' ? 'invest' : 'craft');
 
 const STORAGE_KEY = 'forge-poe2-saved-crafts-v3';
+const CURRENCY_KEY = 'forge-poe2-currency';
 const LEGACY_STORAGE_KEY = 'forge-poe2-crafts-v2';
 const PRICES_FILE_UPDATED_AT = __PRICES_UPDATED_AT__;
 
@@ -80,6 +83,44 @@ const loadSavedCrafts = () => {
   }
 };
 
+// Prices are stored in Divine (as poe.ninja gives them). The active currency only
+// changes how they are shown and summed: `factor` converts Divine into it.
+const CURRENCIES = {
+  divine: { code: 'divine', label: 'Divine', short: 'div' },
+  chaos: { code: 'chaos', label: 'Chaos', short: 'c' },
+};
+const CurrencyContext = createContext({ ...CURRENCIES.divine, factor: 1, rate: null });
+const useCurrency = () => useContext(CurrencyContext);
+const factorFor = (code, rate) => (code === 'chaos' && rate ? rate : 1);
+const roundTo2 = (value) => Math.round(value * 100) / 100;
+
+function CurrencyToggle({ value, rate, onChange }) {
+  return (
+    <div className="currency-toggle">
+      <div aria-label="Active currency" className="currency-switch" role="radiogroup">
+        {Object.values(CURRENCIES).map((currency) => {
+          const disabled = currency.code === 'chaos' && !rate;
+          return (
+            <button
+              aria-checked={value === currency.code}
+              className={value === currency.code ? 'active' : ''}
+              disabled={disabled}
+              key={currency.code}
+              onClick={() => onChange(currency.code)}
+              role="radio"
+              title={disabled ? 'Chaos Orb price not available yet' : `Show values in ${currency.label}`}
+              type="button"
+            >
+              {currency.label}
+            </button>
+          );
+        })}
+      </div>
+      <small>{rate ? `1 Divine = ${roundTo2(rate).toLocaleString('en-US')} Chaos` : 'Chaos rate unavailable'}</small>
+    </div>
+  );
+}
+
 function IconButton({ label, icon, className = '', ...props }) {
   return (
     <button className={`icon-button ${className}`} title={label} aria-label={label} {...props}>
@@ -103,6 +144,7 @@ function NumberInput({ value, onChange, min = 0, step = 'any', label }) {
 }
 
 function IngredientLine({ line, prices, types, canRemove, onChange, onRemove }) {
+  const currency = useCurrency();
   const items = prices.get(line.type) ?? [];
   const selectedImage = line.item
     ? items.find((candidate) => candidate.Name === line.item)?.Image || ''
@@ -151,12 +193,12 @@ function IngredientLine({ line, prices, types, canRemove, onChange, onRemove }) 
 
       <div className="value-cell unit-value">
         <span>Unit</span>
-        <strong>{formatDivine(line.price)}</strong>
+        <strong>{formatDivine(line.price * currency.factor)}</strong>
       </div>
 
       <div className="value-cell line-value">
         <span>Total</span>
-        <strong>{formatDivine(lineTotal(line))}</strong>
+        <strong>{formatDivine(lineTotal(line, currency.factor))}</strong>
       </div>
 
       <div className="remove-cell">
@@ -174,6 +216,7 @@ function IngredientLine({ line, prices, types, canRemove, onChange, onRemove }) 
 }
 
 function StepCard({ step, index, prices, types, isCollapsed, onChange, onRemove, onToggleCollapse }) {
+  const currency = useCurrency();
   const updateLine = (lineIndex, nextLine) => {
     const lines = step.lines.map((line, currentIndex) => currentIndex === lineIndex ? nextLine : line);
     onChange({ ...step, lines });
@@ -221,8 +264,8 @@ function StepCard({ step, index, prices, types, isCollapsed, onChange, onRemove,
                 {step.repetitions}×
               </span>
               <span className="collapsed-total">
-                <strong>{formatDivine(stepTotal(step))}</strong>
-                <small>Divine</small>
+                <strong>{formatDivine(stepTotal(step, currency.factor))}</strong>
+                <small>{currency.label}</small>
               </span>
             </>
           ) : (
@@ -302,9 +345,9 @@ function StepCard({ step, index, prices, types, isCollapsed, onChange, onRemove,
 
             <div className="step-subtotal">
               {step.repetitions > 1 && (
-                <span>{formatDivine(stepUnitTotal(step))} × {step.repetitions}</span>
+                <span>{formatDivine(stepUnitTotal(step, currency.factor))} × {step.repetitions}</span>
               )}
-              <strong>{formatDivine(stepTotal(step))} <small>Divine</small></strong>
+              <strong>{formatDivine(stepTotal(step, currency.factor))} <small>{currency.label}</small></strong>
             </div>
           </div>
         </div>
@@ -314,6 +357,9 @@ function StepCard({ step, index, prices, types, isCollapsed, onChange, onRemove,
 }
 
 function RecipeCard({ recipe, prices, types, isDirty, onChange, onSave }) {
+  const currency = useCurrency();
+  const otherCode = currency.code === 'chaos' ? 'divine' : 'chaos';
+  const otherFactor = factorFor(otherCode, currency.rate);
   const [collapsedStepIds, setCollapsedStepIds] = useState(() => new Set());
 
   const updateStep = (stepIndex, nextStep) => {
@@ -390,16 +436,19 @@ function RecipeCard({ recipe, prices, types, isDirty, onChange, onSave }) {
             <span>Base price</span>
             <div>
               <NumberInput
-                label="Base price in Divine"
+                label={`Base price in ${currency.label}`}
                 min={0}
-                step={0.01}
-                value={recipe.base.price}
-                onChange={(price) => onChange({
-                  ...recipe,
-                  base: { ...recipe.base, price: Number.isFinite(price) ? roundDivineUp(price) : 0 },
-                })}
+                step={currency.code === 'chaos' ? 1 : 0.01}
+                value={roundTo2(recipe.base.price * currency.factor)}
+                onChange={(price) => {
+                  const valid = Number.isFinite(price) && price > 0;
+                  // Stored in Divine; typed in the active currency.
+                  const divine = !valid ? 0
+                    : currency.code === 'divine' ? roundDivineUp(price) : price / currency.factor;
+                  onChange({ ...recipe, base: { ...recipe.base, price: divine } });
+                }}
               />
-              <em>Divine</em>
+              <em>{currency.label}</em>
             </div>
           </label>
         </div>
@@ -432,8 +481,13 @@ function RecipeCard({ recipe, prices, types, isDirty, onChange, onSave }) {
 
           <div className="recipe-total">
             <span>Estimated cost</span>
-            <strong>{formatDivine(recipeTotal(recipe))}</strong>
-            <em>Divine</em>
+            <strong>{formatDivine(recipeTotal(recipe, currency.factor))}</strong>
+            <em>{currency.label}</em>
+            {currency.rate && (
+              <small className="other-currency">
+                ≈ {formatDivine(recipeTotal(recipe, otherFactor))} {CURRENCIES[otherCode].label}
+              </small>
+            )}
           </div>
         </div>
       </div>
@@ -456,6 +510,7 @@ function EmptyState({ onCreate }) {
 }
 
 function SavedCraftsSidebar({ crafts, activeCraftId, onLoad, onDelete }) {
+  const currency = useCurrency();
   return (
     <aside className="craft-library">
       <div className="library-header">
@@ -478,7 +533,7 @@ function SavedCraftsSidebar({ crafts, activeCraftId, onLoad, onDelete }) {
             <button className="saved-craft-main" onClick={() => onLoad(craft)} type="button">
               <strong>{craft.name}</strong>
               <span>
-                <b>{formatDivine(recipeTotal(craft))} Divine</b>
+                <b>{formatDivine(recipeTotal(craft, currency.factor))} {currency.label}</b>
                 <em>{craft.steps.length} {craft.steps.length === 1 ? 'step' : 'steps'}</em>
               </span>
             </button>
@@ -621,6 +676,14 @@ export default function App() {
   const [exportCode, setExportCode] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
   const [tab, setTab] = useState(tabFromHash);
+  const [currencyCode, setCurrencyCode] = useState(() => (
+    localStorage.getItem(CURRENCY_KEY) === 'chaos' ? 'chaos' : 'divine'
+  ));
+
+  const changeCurrency = (code) => {
+    setCurrencyCode(code);
+    localStorage.setItem(CURRENCY_KEY, code);
+  };
 
   useEffect(() => {
     const onHashChange = () => setTab(tabFromHash());
@@ -748,7 +811,21 @@ export default function App() {
   }, [latestPrices]);
 
   const types = useMemo(() => [...pricesByType.keys()].sort(), [pricesByType]);
-  const currentTotal = activeCraft ? recipeTotal(activeCraft) : 0;
+  // Chaos per Divine, from the Chaos Orb price (which poe.ninja gives in Divine).
+  const chaosRate = useMemo(() => {
+    const chaos = priceData.find((item) => item.Source === 'Currency' && item.Name === 'Chaos Orb');
+    const price = Number(chaos?.Price);
+    return price > 0 ? 1 / price : null;
+  }, [priceData]);
+  const activeCode = chaosRate ? currencyCode : 'divine';
+  const currency = useMemo(() => ({
+    ...CURRENCIES[activeCode],
+    factor: factorFor(activeCode, chaosRate),
+    rate: chaosRate,
+  }), [activeCode, chaosRate]);
+  const otherCode = activeCode === 'chaos' ? 'divine' : 'chaos';
+  const currentTotal = activeCraft ? recipeTotal(activeCraft, currency.factor) : 0;
+  const otherTotal = activeCraft ? recipeTotal(activeCraft, factorFor(otherCode, chaosRate)) : 0;
   const savedVersion = activeCraft
     ? savedCrafts.find((craft) => craft.id === activeCraft.id)
     : null;
@@ -840,156 +917,164 @@ export default function App() {
   };
 
   return (
-    <div className="app-shell">
-      <nav className="topbar">
-        <a className="brand" href="#top" aria-label="Forge — home">
-          <span className="brand-mark"><Icon name="hammer" size={22} /></span>
-          <span><strong>FORGE</strong><small>PoE2 Craft Calculator</small></span>
-        </a>
-
-        <div className="tabs" role="tablist" aria-label="Sections">
-          <a aria-selected={tab === 'craft'} className={tab === 'craft' ? 'active' : ''} href="#craft" role="tab">
-            <Icon name="hammer" size={15} /> Craft
+    <CurrencyContext.Provider value={currency}>
+      <div className="app-shell">
+        <nav className="topbar">
+          <a className="brand" href="#top" aria-label="Forge — home">
+            <span className="brand-mark"><Icon name="hammer" size={22} /></span>
+            <span><strong>FORGE</strong><small>PoE2 Craft Calculator</small></span>
           </a>
-          <a aria-selected={tab === 'invest'} className={tab === 'invest' ? 'active' : ''} href="#invest" role="tab">
-            <Icon name="chart" size={15} /> League investment
-          </a>
-        </div>
 
-        <div className={`price-status ${priceStatus.state}`}>
-          <span className="status-dot" />
-          <span>
-            <strong>{priceStatus.message}</strong>
-            {priceStatus.updatedAt && <small>Updated at {priceStatus.updatedAt}</small>}
-          </span>
-        </div>
-      </nav>
+          <div className="tabs" role="tablist" aria-label="Sections">
+            <a aria-selected={tab === 'craft'} className={tab === 'craft' ? 'active' : ''} href="#craft" role="tab">
+              <Icon name="hammer" size={15} /> Craft
+            </a>
+            <a aria-selected={tab === 'invest'} className={tab === 'invest' ? 'active' : ''} href="#invest" role="tab">
+              <Icon name="chart" size={15} /> League investment
+            </a>
+          </div>
 
-      {tab === 'invest' ? (
+          <div className={`price-status ${priceStatus.state}`}>
+            <span className="status-dot" />
+            <span>
+              <strong>{priceStatus.message}</strong>
+              {priceStatus.updatedAt && <small>Updated at {priceStatus.updatedAt}</small>}
+            </span>
+          </div>
+        </nav>
+
+        {tab === 'invest' ? (
+          <main id="top">
+            <Suspense fallback={<p className="inv-loading">Loading league data…</p>}>
+              <InvestView />
+            </Suspense>
+          </main>
+        ) : (
         <main id="top">
-          <Suspense fallback={<p className="inv-loading">Loading league data…</p>}>
-            <InvestView />
-          </Suspense>
-        </main>
-      ) : (
-      <main id="top">
-        {priceStatus.state === 'offline' && (
-          <div className="update-banner" role="status">
-            <span className="update-spinner" aria-hidden="true" />
-            <p>
-              <strong>Couldn't reach live prices.</strong>
-              <span>Showing the latest saved snapshot — reload to try the live data again.</span>
-            </p>
-          </div>
-        )}
+          {priceStatus.state === 'offline' && (
+            <div className="update-banner" role="status">
+              <span className="update-spinner" aria-hidden="true" />
+              <p>
+                <strong>Couldn't reach live prices.</strong>
+                <span>Showing the latest saved snapshot — reload to try the live data again.</span>
+              </p>
+            </div>
+          )}
 
-        <section className="hero">
-          <div>
-            <span className="eyebrow">Craft workbench</span>
-            <h1>Plan the craft.<br /> <em>Know the cost.</em></h1>
-          </div>
-
-          <div className="summary-card">
-            <span>Current craft total</span>
-            <div><strong>{formatDivine(currentTotal)}</strong><em>Divine</em></div>
-            <small>{activeCraft ? `${activeCraft.steps.length} ${activeCraft.steps.length === 1 ? 'step' : 'steps'}` : 'No craft open'}</small>
-          </div>
-        </section>
-
-        <section className="toolbar-panel">
-          <div className="new-recipe-field">
-            <label htmlFor="recipe-name">New craft</label>
+          <section className="hero">
             <div>
-              <input
-                id="recipe-name"
-                maxLength={80}
-                onChange={(event) => setRecipeName(event.target.value)}
-                onKeyDown={(event) => { if (event.key === 'Enter') addRecipe(); }}
-                placeholder="e.g. Spirit Boots"
-                type="text"
-                value={recipeName}
-              />
-              <button className="primary-button" disabled={!recipeName.trim()} onClick={addRecipe} type="button">
-                <Icon name="plus" />
-                Create craft
+              <span className="eyebrow">Craft workbench</span>
+              <h1>Plan the craft.<br /> <em>Know the cost.</em></h1>
+            </div>
+
+            <div className="summary-card">
+              <span>Current craft total</span>
+              <div><strong>{formatDivine(currentTotal)}</strong><em>{currency.label}</em></div>
+              {chaosRate && (
+                <p className="summary-other">
+                  ≈ {formatDivine(otherTotal)} {CURRENCIES[otherCode].label}
+                </p>
+              )}
+              <CurrencyToggle onChange={changeCurrency} rate={chaosRate} value={activeCode} />
+              <small>{activeCraft ? `${activeCraft.steps.length} ${activeCraft.steps.length === 1 ? 'step' : 'steps'}` : 'No craft open'}</small>
+            </div>
+          </section>
+
+          <section className="toolbar-panel">
+            <div className="new-recipe-field">
+              <label htmlFor="recipe-name">New craft</label>
+              <div>
+                <input
+                  id="recipe-name"
+                  maxLength={80}
+                  onChange={(event) => setRecipeName(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === 'Enter') addRecipe(); }}
+                  placeholder="e.g. Spirit Boots"
+                  type="text"
+                  value={recipeName}
+                />
+                <button className="primary-button" disabled={!recipeName.trim()} onClick={addRecipe} type="button">
+                  <Icon name="plus" />
+                  Create craft
+                </button>
+              </div>
+            </div>
+
+            <div className="file-actions">
+              <button disabled={!activeCraft} onClick={exportActiveCraft} type="button">
+                <Icon name="download" />
+                Export
               </button>
+              <button onClick={() => setImportOpen(true)} type="button">
+                <Icon name="upload" />
+                Import
+              </button>
+            </div>
+          </section>
+
+          <div className="workspace-layout">
+            <SavedCraftsSidebar
+              activeCraftId={activeCraft?.id}
+              crafts={savedCrafts}
+              onDelete={deleteSavedCraft}
+              onLoad={requestOpenCraft}
+            />
+
+            <div className="recipe-list">
+              {activeCraft ? (
+              <RecipeCard
+                isDirty={isDirty}
+                key={activeCraft.id}
+                onChange={setActiveCraft}
+                onSave={saveActiveCraft}
+                prices={pricesByType}
+                recipe={activeCraft}
+                types={types}
+              />
+              ) : (
+                <EmptyState onCreate={createPlaceholderRecipe} />
+              )}
             </div>
           </div>
 
-          <div className="file-actions">
-            <button disabled={!activeCraft} onClick={exportActiveCraft} type="button">
-              <Icon name="download" />
-              Export
-            </button>
-            <button onClick={() => setImportOpen(true)} type="button">
-              <Icon name="upload" />
-              Import
-            </button>
-          </div>
-        </section>
+          <footer>
+            <span><Icon name="hammer" size={15} /> Forge</span>
+            <p>Values are estimates based on the current price data.</p>
+          </footer>
+        </main>
+        )}
 
-        <div className="workspace-layout">
-          <SavedCraftsSidebar
-            activeCraftId={activeCraft?.id}
-            crafts={savedCrafts}
-            onDelete={deleteSavedCraft}
-            onLoad={requestOpenCraft}
+        {notice && (
+          <div className={`toast ${notice.state}`} role="status">
+            <Icon name={notice.state === 'success' ? 'check' : 'alert'} />
+            {notice.message}
+          </div>
+        )}
+
+        {pendingCraft && activeCraft && (
+          <UnsavedChangesModal
+            craftName={activeCraft.name || 'Untitled craft'}
+            onCancel={() => setPendingCraft(null)}
+            onDiscard={discardAndContinue}
+            onSave={saveAndContinue}
           />
+        )}
 
-          <div className="recipe-list">
-            {activeCraft ? (
-            <RecipeCard
-              isDirty={isDirty}
-              key={activeCraft.id}
-              onChange={setActiveCraft}
-              onSave={saveActiveCraft}
-              prices={pricesByType}
-              recipe={activeCraft}
-              types={types}
-            />
-            ) : (
-              <EmptyState onCreate={createPlaceholderRecipe} />
-            )}
-          </div>
-        </div>
+        {exportCode && (
+          <ExportModal
+            code={exportCode}
+            craftName={activeCraft?.name || 'Untitled craft'}
+            onClose={() => setExportCode(null)}
+          />
+        )}
 
-        <footer>
-          <span><Icon name="hammer" size={15} /> Forge</span>
-          <p>Values are estimates based on the current price data.</p>
-        </footer>
-      </main>
-      )}
-
-      {notice && (
-        <div className={`toast ${notice.state}`} role="status">
-          <Icon name={notice.state === 'success' ? 'check' : 'alert'} />
-          {notice.message}
-        </div>
-      )}
-
-      {pendingCraft && activeCraft && (
-        <UnsavedChangesModal
-          craftName={activeCraft.name || 'Untitled craft'}
-          onCancel={() => setPendingCraft(null)}
-          onDiscard={discardAndContinue}
-          onSave={saveAndContinue}
-        />
-      )}
-
-      {exportCode && (
-        <ExportModal
-          code={exportCode}
-          craftName={activeCraft?.name || 'Untitled craft'}
-          onClose={() => setExportCode(null)}
-        />
-      )}
-
-      {importOpen && (
-        <ImportModal
-          onClose={() => setImportOpen(false)}
-          onImport={importFromCode}
-        />
-      )}
-    </div>
+        {importOpen && (
+          <ImportModal
+            onClose={() => setImportOpen(false)}
+            onImport={importFromCode}
+          />
+        )}
+      </div>
+    </CurrencyContext.Provider>
   );
 }
