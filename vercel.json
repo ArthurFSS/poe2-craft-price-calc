@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/endgame-castles/:league",
+      "destination": "https://web.poecdn.com/api/endgame-castles/:league"
+    }
+  ]
+}

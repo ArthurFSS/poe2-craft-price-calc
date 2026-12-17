@@ -1163,3 +1163,166 @@ footer span { display: flex; align-items: center; gap: 6px; color: #747d87; font
 .recipe-total .other-currency { margin-left: 6px; color: var(--muted); font-size: 11px; }
 .summary-card .currency-toggle { margin: 12px 0 0; }
 .summary-card .currency-switch { margin: 0; gap: 0; }
+
+/* ---------- Atlas war (castles) ---------- */
+.cs-dot { display: inline-block; flex: none; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--panel); }
+.cs-faction { display: inline-flex; align-items: center; gap: 7px; }
+.cs-account small { color: var(--muted); font-size: 10.5px; }
+.cs-strength { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.cs-strength > span { width: 54px; height: 5px; border-radius: 4px; background: rgba(255, 255, 255, .07); overflow: hidden; }
+.cs-strength > span i { display: block; height: 100%; border-radius: 4px; background: var(--gold); }
+.cs-strength b { min-width: 34px; font-weight: 600; text-align: right; }
+
+.cs-status { align-self: flex-end; }
+.cs-status .cs-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line-bright);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cs-status .cs-refresh:hover:not(:disabled) { border-color: rgba(210, 164, 78, .55); color: var(--gold-bright); }
+.cs-status .cs-refresh:disabled { cursor: progress; opacity: .6; }
+
+/* faction share: one 100% bar, 2px surface gaps between segments */
+.cs-share-bar { display: flex; gap: 2px; height: 14px; }
+.cs-share-bar button {
+  min-width: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+  transition: opacity .15s;
+}
+.cs-share-bar button:first-child { border-radius: 4px 0 0 4px; }
+.cs-share-bar button:last-child { border-radius: 0 4px 4px 0; }
+.cs-share-bar button:only-child { border-radius: 4px; }
+.cs-share-bar button.dim { opacity: .25; }
+.cs-share-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 14px; }
+.cs-share-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  text-align: left;
+  cursor: pointer;
+}
+.cs-share-item:hover { border-color: var(--line-bright); }
+.cs-share-item.active { border-color: rgba(210, 164, 78, .45); background: var(--gold-dark); }
+.cs-share-name { display: inline-flex; align-items: center; gap: 7px; color: var(--text); font-size: 12.5px; font-weight: 700; }
+.cs-share-item strong { font-family: 'Manrope', sans-serif; font-size: 22px; letter-spacing: -.02em; }
+.cs-share-item strong em { color: var(--muted); font-size: 12px; font-style: normal; font-weight: 500; }
+.cs-share-item small { color: var(--muted); font-size: 11px; }
+
+.castles-view .inv-segmented button { display: inline-flex; align-items: center; gap: 6px; }
+.cs-clear {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cs-clear:hover { color: var(--text); border-color: var(--line-bright); }
+
+/* atlas map */
+.cs-map-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
+.cs-map svg { height: auto; }
+.cs-edge { stroke-width: 1.5; stroke-opacity: .32; transition: stroke-opacity .15s; }
+.cs-edge.front { stroke: #9aa3ad; stroke-opacity: .38; stroke-dasharray: 3 3; }
+.cs-edge.lit { stroke-opacity: .9; stroke-width: 2; }
+.cs-edge.dim { stroke-opacity: .07; }
+.cs-node { cursor: pointer; transition: opacity .15s; }
+.cs-node.faded { opacity: .22; }
+.cs-castle { stroke: var(--panel); stroke-width: 2; }
+.cs-node:hover .cs-castle { stroke: var(--text); }
+.cs-selected-ring { fill: none; stroke: var(--gold-bright); stroke-width: 2; }
+.cs-attack { fill: none; stroke: var(--red); stroke-width: 2; stroke-dasharray: 3 2; }
+.cs-moon { fill: #b3263a; stroke: var(--panel); stroke-width: 1.5; }
+.cs-hit { fill: transparent; }
+.cs-map-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; color: var(--muted); font-size: 11.5px; }
+.cs-map-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.cs-legend-line { display: inline-block; width: 18px; height: 0; border-top: 2px solid rgba(154, 163, 173, .6); }
+.cs-legend-line.front { border-top-style: dashed; }
+.cs-legend-attack { display: inline-block; width: 11px; height: 11px; border: 2px dashed var(--red); border-radius: 50%; }
+.cs-legend-moon { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #b3263a; }
+
+.cs-details {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-2);
+  font-size: 12.5px;
+}
+.cs-details.empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 28px 18px; color: var(--muted); text-align: center; }
+.cs-details.empty p { margin: 0; line-height: 1.5; }
+.cs-details header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.cs-details header .eyebrow { margin: 0; }
+.cs-details dl { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.cs-details dl > div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.cs-details dt { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.cs-details dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; }
+.cs-details dd small { display: block; color: var(--muted); font-size: 10.5px; font-weight: 400; }
+.cs-details .muted { color: var(--muted); font-weight: 400; }
+.cs-neighbors { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.cs-neighbors > span { color: var(--muted); font-size: 11.5px; }
+.cs-neighbors em { color: var(--text); font-style: normal; }
+.cs-neighbors > div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cs-neighbors button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.cs-neighbors button:hover { border-color: var(--line-bright); }
+.cs-details > .cs-clear { margin-top: 12px; width: 100%; }
+
+/* lists */
+.cs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.cs-list button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 6px;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, .04);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.cs-list li:last-child button { border-bottom: 0; }
+.cs-list button:hover { background: var(--panel-2); }
+.cs-list-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.cs-list-main .cs-account { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.cs-list-main > small { color: var(--muted); font-size: 11px; }
+.cs-list-side { color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cs-list-side b { color: var(--text); }
+
+.cs-table-wrap { max-height: 560px; overflow-y: auto; }
+.cs-row { cursor: pointer; }
+
+@media (max-width: 930px) {
+  .cs-map-layout { grid-template-columns: 1fr; }
+}
+.cs-map-panel { scroll-margin-top: 84px; }

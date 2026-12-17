@@ -48,6 +48,16 @@ const pricesAssetPlugin = {
 
 export default defineConfig({
   plugins: [react(), pricesAssetPlugin],
+  // A API de castelos do PoE não manda cabeçalho CORS: no dev o Vite faz proxy,
+  // em produção o vercel.json faz o mesmo rewrite.
+  server: {
+    proxy: {
+      '/api/endgame-castles': {
+        target: 'https://web.poecdn.com',
+        changeOrigin: true,
+      },
+    },
+  },
   define: {
     __PRICES_UPDATED_AT__: JSON.stringify(new Date().toISOString()),
   },
