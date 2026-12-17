@@ -12,6 +12,21 @@ const paths = {
       <path d="m7 15 4-5 3 3 5-7" />
     </>
   ),
+  castle: (
+    <>
+      <path d="M4 21V9h3V6h2v3h2V6h2v3h2V6h2v3h3v12" />
+      <path d="M4 21h16" />
+      <path d="M10 21v-4a2 2 0 0 1 4 0v4" />
+    </>
+  ),
+  refresh: (
+    <>
+      <path d="M20 11a8 8 0 0 0-14.6-4.5L4 8" />
+      <path d="M4 4v4h4" />
+      <path d="M4 13a8 8 0 0 0 14.6 4.5L20 16" />
+      <path d="M20 20v-4h-4" />
+    </>
+  ),
   plus: <path d="M12 5v14M5 12h14" />,
   minus: <path d="M5 12h14" />,
   trash: (

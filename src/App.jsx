@@ -18,8 +18,10 @@ import {
 } from './model';
 
 const InvestView = lazy(() => import('./InvestView'));
+const CastlesView = lazy(() => import('./CastlesView'));
 
-const tabFromHash = () => (window.location.hash === '#invest' ? 'invest' : 'craft');
+const TAB_HASHES = { '#invest': 'invest', '#castles': 'castles' };
+const tabFromHash = () => TAB_HASHES[window.location.hash] ?? 'craft';
 
 const STORAGE_KEY = 'forge-poe2-saved-crafts-v3';
 const CURRENCY_KEY = 'forge-poe2-currency';
@@ -932,6 +934,9 @@ export default function App() {
             <a aria-selected={tab === 'invest'} className={tab === 'invest' ? 'active' : ''} href="#invest" role="tab">
               <Icon name="chart" size={15} /> League investment
             </a>
+            <a aria-selected={tab === 'castles'} className={tab === 'castles' ? 'active' : ''} href="#castles" role="tab">
+              <Icon name="castle" size={15} /> Atlas war
+            </a>
           </div>
 
           <div className={`price-status ${priceStatus.state}`}>
@@ -943,13 +948,21 @@ export default function App() {
           </div>
         </nav>
 
-        {tab === 'invest' ? (
+        {tab === 'invest' && (
           <main id="top">
             <Suspense fallback={<p className="inv-loading">Loading league data…</p>}>
               <InvestView />
             </Suspense>
           </main>
-        ) : (
+        )}
+        {tab === 'castles' && (
+          <main id="top">
+            <Suspense fallback={<p className="inv-loading">Loading castles…</p>}>
+              <CastlesView />
+            </Suspense>
+          </main>
+        )}
+        {tab === 'craft' && (
         <main id="top">
           {priceStatus.state === 'offline' && (
             <div className="update-banner" role="status">
