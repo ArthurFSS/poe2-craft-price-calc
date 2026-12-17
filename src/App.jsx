@@ -1,7 +1,11 @@
 import {
-  Suspense, createContext, lazy, useContext, useEffect, useMemo, useState,
+  Suspense, lazy, useEffect, useMemo, useState,
 } from 'react';
 import { Icon } from './icons';
+import PublishModal from './PublishModal';
+import {
+  CURRENCIES, CurrencyContext, factorFor, roundTo2, useCurrency,
+} from './currency';
 import {
   createLine,
   createRecipe,
@@ -19,9 +23,16 @@ import {
 
 const InvestView = lazy(() => import('./InvestView'));
 const CastlesView = lazy(() => import('./CastlesView'));
+const RecipesView = lazy(() => import('./RecipesView'));
 
-const TAB_HASHES = { '#invest': 'invest', '#castles': 'castles' };
-const tabFromHash = () => TAB_HASHES[window.location.hash] ?? 'craft';
+const TAB_HASHES = { '#invest': 'invest', '#castles': 'castles', '#recipes': 'recipes' };
+// #recipe/<slug> abre a biblioteca já com a recipe compartilhada aberta.
+const routeFromHash = () => {
+  const { hash } = window.location;
+  const shared = hash.match(/^#recipe\/([\w-]+)/);
+  if (shared) return { tab: 'recipes', slug: decodeURIComponent(shared[1]) };
+  return { tab: TAB_HASHES[hash] ?? 'craft', slug: null };
+};
 
 const STORAGE_KEY = 'forge-poe2-saved-crafts-v3';
 const CURRENCY_KEY = 'forge-poe2-currency';
@@ -84,17 +95,6 @@ const loadSavedCrafts = () => {
     return [];
   }
 };
-
-// Prices are stored in Divine (as poe.ninja gives them). The active currency only
-// changes how they are shown and summed: `factor` converts Divine into it.
-const CURRENCIES = {
-  divine: { code: 'divine', label: 'Divine', short: 'div' },
-  chaos: { code: 'chaos', label: 'Chaos', short: 'c' },
-};
-const CurrencyContext = createContext({ ...CURRENCIES.divine, factor: 1, rate: null });
-const useCurrency = () => useContext(CurrencyContext);
-const factorFor = (code, rate) => (code === 'chaos' && rate ? rate : 1);
-const roundTo2 = (value) => Math.round(value * 100) / 100;
 
 function CurrencyToggle({ value, rate, onChange }) {
   return (
@@ -677,7 +677,9 @@ export default function App() {
   const [notice, setNotice] = useState(null);
   const [exportCode, setExportCode] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
-  const [tab, setTab] = useState(tabFromHash);
+  const [route, setRoute] = useState(routeFromHash);
+  const { tab } = route;
+  const [publishOpen, setPublishOpen] = useState(false);
   const [currencyCode, setCurrencyCode] = useState(() => (
     localStorage.getItem(CURRENCY_KEY) === 'chaos' ? 'chaos' : 'divine'
   ));
@@ -688,7 +690,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    const onHashChange = () => setTab(tabFromHash());
+    const onHashChange = () => setRoute(routeFromHash());
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
@@ -835,7 +837,10 @@ export default function App() {
     activeCraft && (!savedVersion || JSON.stringify(activeCraft) !== JSON.stringify(savedVersion)),
   );
 
-  const openCraft = (craft) => setActiveCraft(cloneCraft(craft));
+  // Abrir um craft (salvo, importado ou da biblioteca) já usa os preços atuais.
+  const openCraft = (craft) => setActiveCraft(
+    latestPrices.size ? refreshRecipePrices(cloneCraft(craft), latestPrices) : cloneCraft(craft),
+  );
 
   const requestOpenCraft = (craft) => {
     if (activeCraft?.id === craft.id) return;
@@ -892,6 +897,24 @@ export default function App() {
     setNotice({ state: 'success', message: 'Craft removed from library' });
   };
 
+  // Recipe da biblioteca pública -> vira o craft atual (ainda não salvo localmente).
+  const openSharedRecipe = (record) => {
+    let craft;
+    try {
+      [craft] = normalizeCrafts([{ ...record.craft, name: record.name }]);
+    } catch {
+      setNotice({ state: 'error', message: 'This recipe could not be opened' });
+      return;
+    }
+    window.location.hash = '#craft';
+    if (isDirty) {
+      setPendingCraft(craft);
+    } else {
+      openCraft(craft);
+      setNotice({ state: 'success', message: 'Recipe opened — save it to keep a copy' });
+    }
+  };
+
   // Export only the active craft as a shareable base64 code.
   const exportActiveCraft = () => {
     if (!activeCraft) return;
@@ -934,6 +957,9 @@ export default function App() {
             <a aria-selected={tab === 'invest'} className={tab === 'invest' ? 'active' : ''} href="#invest" role="tab">
               <Icon name="chart" size={15} /> League investment
             </a>
+            <a aria-selected={tab === 'recipes'} className={tab === 'recipes' ? 'active' : ''} href="#recipes" role="tab">
+              <Icon name="book" size={15} /> Recipes
+            </a>
             <a aria-selected={tab === 'castles'} className={tab === 'castles' ? 'active' : ''} href="#castles" role="tab">
               <Icon name="castle" size={15} /> Atlas war
             </a>
@@ -952,6 +978,18 @@ export default function App() {
           <main id="top">
             <Suspense fallback={<p className="inv-loading">Loading league data…</p>}>
               <InvestView />
+            </Suspense>
+          </main>
+        )}
+        {tab === 'recipes' && (
+          <main id="top">
+            <Suspense fallback={<p className="inv-loading">Loading recipes…</p>}>
+              <RecipesView
+                onCloseDetail={() => { window.location.hash = '#recipes'; }}
+                onOpenInWorkbench={openSharedRecipe}
+                priceData={priceData}
+                slug={route.slug}
+              />
             </Suspense>
           </main>
         )}
@@ -1014,6 +1052,10 @@ export default function App() {
             </div>
 
             <div className="file-actions">
+              <button disabled={!activeCraft} onClick={() => setPublishOpen(true)} type="button">
+                <Icon name="globe" />
+                Publish
+              </button>
               <button disabled={!activeCraft} onClick={exportActiveCraft} type="button">
                 <Icon name="download" />
                 Export
@@ -1078,6 +1120,13 @@ export default function App() {
             code={exportCode}
             craftName={activeCraft?.name || 'Untitled craft'}
             onClose={() => setExportCode(null)}
+          />
+        )}
+
+        {publishOpen && activeCraft && (
+          <PublishModal
+            craft={activeCraft}
+            onClose={() => setPublishOpen(false)}
           />
         )}
 
